@@ -11,13 +11,13 @@ On your ROG Ally in SteamOS Desktop Mode, open Konsole and run:
 ```sh
 mkdir -p ~/Downloads/allyrgb-v0.3.1
 cd ~/Downloads/allyrgb-v0.3.1
-base=https://raw.githubusercontent.com/asbourlotos/steamos-rogally-ledcontrol/allyrgb-v0.3.1/releases/v0.3.1
+base=https://raw.githubusercontent.com/asbourlotos/steamos-rogally-ledcontrol/main/releases/v0.3.1
 curl -fLO "$base/allyrgb-0.3.1-linux-x86_64.tar.gz" && curl -fLO "$base/SHA256SUMS"
 sha256sum -c SHA256SUMS && tar -xzf allyrgb-0.3.1-linux-x86_64.tar.gz
 cd allyrgb-0.3.1-linux-x86_64
 ```
 
-The checksum must report OK before extracting. This prebuilt alpha is hosted on the testing branch so you can try it without a compiler. Once extracted, run:
+The checksum must report OK before extracting. The v0.3.1 packaging hotfix allows all compatible 0.3.x CLI patch versions; run `./profile-service.sh check` to verify without sudo or service changes. This prebuilt alpha is included in the repository so you can try it without a compiler. Once extracted, run:
 
 ```sh
 ./allyrgb status --json
