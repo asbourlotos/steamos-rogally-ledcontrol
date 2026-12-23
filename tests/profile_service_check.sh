@@ -19,10 +19,10 @@ MOCK
 printf '#!/bin/sh\ntouch "$TEST_SUDO_MARKER"\nexit 1\n' > "$tmp/bin/sudo"
 chmod +x "$tmp/allyrgb" "$tmp/bin/sudo"
 export TEST_SUDO_MARKER="$tmp/sudo-called" PATH="$tmp/bin:$PATH"
-for version in 'allyrgb 0.3.0' 'allyrgb 0.3.1' 'allyrgb 0.3.2' 'allyrgb 0.3.9' 'allyrgb 0.3.123'; do
+for version in 'allyrgb 0.3.0' 'allyrgb 0.3.1' 'allyrgb 0.3.2' 'allyrgb 0.3.9' 'allyrgb 0.3.123' 'allyrgb 0.4.0' 'allyrgb 0.4.12'; do
   TEST_VERSION="$version" "$tmp/profile-service.sh" check >/dev/null
 done
-for version in 'allyrgb 0.2.0' 'allyrgb 0.4.0' 'allyrgb 0.3.' 'allyrgb 0.3.1extra' 'bogus 0.3.1'; do
+for version in 'allyrgb 0.2.0' 'allyrgb 0.5.0' 'allyrgb 0.4.1extra' 'allyrgb 0.3.' 'allyrgb 0.3.1extra' 'bogus 0.3.1'; do
   if TEST_VERSION="$version" "$tmp/profile-service.sh" check >/dev/null 2>&1; then
     echo "Unexpected compatible version: $version" >&2; exit 1
   fi
@@ -37,7 +37,7 @@ printf '%s\n' "$*" >> "$TEST_SUDO_MARKER"
 MOCK
   for action in install sync; do
     : > "$TEST_SUDO_MARKER"
-    TEST_VERSION='allyrgb 0.3.2' "$tmp/profile-service.sh" "$action" >/dev/null
+    TEST_VERSION='allyrgb 0.4.0' "$tmp/profile-service.sh" "$action" >/dev/null
     grep -q 'systemctl enable allyrgb-profile.service allyrgb-resume.service' "$TEST_SUDO_MARKER"
     grep -q 'systemctl restart allyrgb-profile.service' "$TEST_SUDO_MARKER"
   done

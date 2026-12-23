@@ -2,22 +2,22 @@
 
 A small, independent, MIT-licensed tool for the original ROG Ally (RC71L) and ROG Ally X (RC72L/RC72LA) running SteamOS. No Decky, Windows, kernel patch, network service, or dependency installs. Optional systemd restoration uses a short-lived Rust process for native effects and an active worker only for software-generated effects. The UI is a **local browser-based desktop interface**, not an in-game overlay; it invokes the same Rust CLI. It does not contact the internet.
 
-**0.3.2 diagnostic alpha — brightness, native Aura, Comet and Starlight have been confirmed on a physical RC71L in earlier builds.** This release includes the v0.3.1 UI diagnostics and fixes the profile-service installer compatibility check. The lighting engine and hardware protocol are unchanged. Long-running stability on the actual Ally still needs verification. The Steam Deck itself and newer Xbox Ally models are not supported in this release. No real hardware write is performed merely by opening the app.
+**0.4.0 feature release — brightness, native Aura, Comet and Starlight have been confirmed on a physical RC71L in earlier builds.** The previous build was verified on a real Ally in both Desktop and Gaming Mode. This release brings profile activation, stopping and temporary access into the UI, plus three new software effects and a wider speed range. The new administrative prompts and effects still require physical Ally verification. The Steam Deck itself and newer Xbox Ally models are not supported in this release. No real hardware write is performed merely by opening the app.
 
 ## Try the release
 
 On your ROG Ally in SteamOS Desktop Mode, open Konsole and run:
 
 ```sh
-mkdir -p ~/Downloads/allyrgb-v0.3.2
-cd ~/Downloads/allyrgb-v0.3.2
-base=https://raw.githubusercontent.com/asbourlotos/steamos-rogally-ledcontrol/main/releases/v0.3.2
-curl -fLO "$base/allyrgb-0.3.2-linux-x86_64.tar.gz" && curl -fLO "$base/SHA256SUMS"
-sha256sum -c SHA256SUMS && tar -xzf allyrgb-0.3.2-linux-x86_64.tar.gz
-cd allyrgb-0.3.2-linux-x86_64
+mkdir -p ~/Downloads/allyrgb-v0.4.0
+cd ~/Downloads/allyrgb-v0.4.0
+base=https://raw.githubusercontent.com/asbourlotos/steamos-rogally-ledcontrol/main/releases/v0.4.0
+curl -fLO "$base/allyrgb-0.4.0-linux-x86_64.tar.gz" && curl -fLO "$base/SHA256SUMS"
+sha256sum -c SHA256SUMS && tar -xzf allyrgb-0.4.0-linux-x86_64.tar.gz
+cd allyrgb-0.4.0-linux-x86_64
 ```
 
-The checksum must report OK before extracting. The v0.3.2 installer allows all compatible 0.3.x CLI patch versions; run `./profile-service.sh check` to verify without sudo or service changes. This prebuilt alpha is included in the repository so you can try it without a compiler. Once extracted, run:
+The checksum must report OK before extracting. The v0.4.0 installer allows compatible 0.3.x and 0.4.x CLI patch versions; run `./profile-service.sh check` to verify without sudo or service changes. This prebuilt alpha is included in the repository so you can try it without a compiler. Once extracted, run:
 
 ```sh
 ./allyrgb status --json
@@ -40,7 +40,19 @@ allyrgb sleep off
 
 If not on PATH, use ~/.local/bin/allyrgb or ./allyrgb. Brightness is scaled to the driver's maximum, and brightness/color/sleep writes are checked against the driver. These are **driver values**, not a guarantee of visible output; stock drivers may not control an autonomous rainbow animation. Color uses only known kernel RGB layouts. Driver writes can require permission. Stock SteamOS drivers exposing four packed 24-bit zones can clamp intensity to 255, making red/green or full RGB impossible; the app disables that unreliable path and directs you to Aura instead. [Investigation](https://github.com/gloverthe/AllyRGB). Try the GUI without sudo first; if a driver write is denied, use the CLI with sudo for that specific command, not the whole UI.
 
-## UI crash diagnostics (0.3.2)
+## Everyday use
+
+1. Open Ally RGB Control and select an effect in **Lighting profile**.
+2. Choose color, brightness, speed and direction. Preview is optional; use **Grant temporary access** if the device blocks direct preview.
+3. **Save & activate** saves the draft, asks for system authentication once, installs/replaces the boot and wake profile and refreshes status. **Save draft** saves without changing lighting or needing authentication.
+4. **Stop restoration** disables boot/wake restoration and stops the animation worker, preserving the saved choices. Use Save & activate to re-enable it.
+5. **Device access** offers grant/revoke for the validated Aura device and, where supported, the separate sleep attribute. No permanent access rule or passwordless sudo is installed.
+
+The default OS password prompt uses [polkit/pkexec](https://polkit.pages.freedesktop.org/polkit/pkexec.1.html); the page does not ask for or receive your password. If the session lacks a graphical authentication agent, select **Terminal password prompt** first, then click the desired action. A Konsole window invokes sudo with the specific operation and stays open so you can read the result; close it to refresh status. If neither prompt is visible in Gaming Mode, perform authenticated setup in Desktop Mode. The installed profile continues running in Gaming Mode. No privileged browser/server, network listener, sudoers entry, app-managed password storage or permanent polkit rule is added.
+
+The authenticated CLI revalidates supported hardware, the exact requested action, caller UID and profile fields. Temporary grants affect only the validated HID interface or sleep attribute. The root-owned program and service files are installed atomically from the authenticated running executable and embedded service templates, not arbitrary paths or shell commands. Legacy CLI scripts below remain available as fallbacks.
+
+## UI crash diagnostics (0.4.0)
 
 Close older UI instances before updating. Extract this release and run `./install.sh` (no sudo), then launch `./allyrgb ui`. There is no need to reinstall or stop a working boot/wake lighting service.
 
@@ -52,7 +64,7 @@ If it stops responding, keep the terminal open long enough to note the error, th
 ls -lt "${XDG_STATE_HOME:-$HOME/.local/state}/allyrgb/logs/" | head
 ```
 
-A normal Ctrl+C is logged separately from an unexpected server exit. A process-level supervisor can report a child crash even if its Rust error handler cannot run. A killed supervisor, total system failure or power loss may leave only the last written entries. The UI uses bounded concurrent connections, a four-second request deadline and an eight-second hardware command timeout (20 seconds for preview). One hardware operation at a time; a timed-out operation is not retried automatically. The browser displays a disconnected status and disables hardware controls if the server is unavailable. The optional lighting service remains independent.
+A normal Ctrl+C is logged separately from an unexpected server exit. A process-level supervisor can report a child crash even if its Rust error handler cannot run. A killed supervisor, total system failure or power loss may leave only the last written entries. The UI uses bounded concurrent connections, a four-second request deadline and an eight-second hardware command timeout (20 seconds for preview; up to 150 seconds for authenticated actions). One hardware operation at a time; a timed-out operation is not retried automatically. The browser displays a disconnected status and disables hardware controls if the server is unavailable. The optional lighting service remains independent.
 
 ## Experimental MCU commands
 
@@ -106,7 +118,7 @@ The explicit installation step requires sudo. It copies the verified binary and 
 ~/.local/bin/allyrgb-profile-service sync
 ```
 
-The UI distinguishes the locally saved draft from the installed boot/wake profile. Sync uses sudo to copy the validated settings into the root-owned service configuration and restarts the service. This deliberately avoids a privileged browser UI or root service reading a user-writable configuration. The normal driver brightness and sleep controls do not automatically rewrite the saved startup profile; use an Off profile to keep the rings off at boot/wake. The sleep animation and all four MCU power flags are left unchanged by profile application.
+The UI distinguishes the locally saved draft from the installed boot/wake profile. Save & activate uses system authentication to install and restart the service. The legacy sync script uses sudo. Neither makes the browser server privileged or allows the root service to read a user-writable configuration. The normal driver brightness and sleep controls do not automatically rewrite the saved startup profile; use an Off profile to keep the rings off at boot/wake. The sleep animation and all four MCU power flags are left unchanged by profile application.
 
 ```sh
 ./profile-service.sh status
@@ -124,6 +136,11 @@ The original Ally exposes **four RGB zones**, two half-rings per stick. This doe
 
 - **Starlight:** independently timed smooth twinkles, with a faint base glow, fixed color or random colors picked per twinkle. Slow/medium/fast control fade duration.
 - **Comet:** a moving highlight with a fading tail across four zones, direction and speed control, fixed color or a new random color each full cycle.
+- **Color Wave:** a smooth phase-shifted brightness wave over four zones; with random color enabled, the wave interpolates between palette colors.
+- **Scanner:** a back-and-forth sweep with a soft tail; choose starting direction, fixed color or a new random color per sweep.
+- **Strobe:** hard on/off across all four zones, fixed color or a new random color per flash. Slow 0.5 Hz, Medium 1 Hz, Fast 2 Hz. The UI requires explicit acknowledgment of the flashing-light warning; avoid if flashing lights cause discomfort or seizures.
+
+For the other software effects, Slow now uses a 4400 ms base period, Medium 1400 ms, Fast 425 ms (slow half the former rate and fast twice the former rate). Native Aura exposes three firmware-defined speed levels, so its settings are unchanged. Four zones are solid individually; these animations blend in time, not by individually addressing physical LEDs within a zone.
 - **Random color:** choose random for Static or Breathing and a color is chosen on every application/restore. Color Cycle and Rainbow have their own built-in color sequences.
 
 ```sh
@@ -132,7 +149,7 @@ The original Ally exposes **four RGB zones**, two half-rings per stick. This doe
 ./profile-service.sh sync
 ```
 
-Preview only lasts eight seconds, then leaves the last frame until another effect is applied. The saved software animation runs at at most eight updates/second as a single small worker while selected; it will stop when the service is stopped or a different saved profile is activated. To avoid competing writes, stop any running custom profile before previewing or changing live driver/Aura settings. The direct four-zone feature requires the validated 0x5A report; it is unavailable on unrecognized firmware. The animation must be physically tested on RC71L/RC72L. No unsupported per-key effects, zone-sync commands, firmware changes, or arbitrary reports are sent.
+Preview only lasts eight seconds, then leaves the last frame until another effect is applied. The saved software animation runs at at most eight updates/second as a single small worker while selected; it will stop when the service is stopped or a different saved profile is activated. To avoid competing writes, stop any running custom profile before previewing or changing live driver/Aura settings. The direct four-zone feature requires the validated 0x5A report; it is unavailable on unrecognized firmware. New effects and widened speeds need physical verification on RC71L/RC72L. No unsupported per-key effects, zone-sync commands, firmware changes, or arbitrary reports are sent.
 
 ## Development
 
