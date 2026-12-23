@@ -29,12 +29,13 @@ remove)
 install|sync|check) ;;
 *) echo "Usage: $0 install|sync|stop|remove|status|check"; exit 1;;
 esac
-[ -x "$bin" ] || { echo 'Extract or install the v0.3 package.' >&2; exit 1; }
-# Profile format and service interface are stable across 0.3 patch releases.
+[ -x "$bin" ] || { echo 'Extract or install the Ally RGB package.' >&2; exit 1; }
+# Profile format and service interface are stable across 0.3 and 0.4 patch releases.
 version=$("$bin" --version)
 case "$version" in
   'allyrgb 0.3.'*) patch=${version#allyrgb 0.3.};;
-  *) echo "Use an Ally RGB 0.3.x executable (found: $version)." >&2; exit 1;;
+  'allyrgb 0.4.'*) patch=${version#allyrgb 0.4.};;
+  *) echo "Use an Ally RGB 0.3.x or 0.4.x executable (found: $version)." >&2; exit 1;;
 esac
 case "$patch" in
   ''|*[!0-9]*) echo "Invalid Ally RGB patch version (found: $version)." >&2; exit 1;;

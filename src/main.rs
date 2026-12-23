@@ -12,8 +12,9 @@ mod protocol;
 mod profile;
 mod ui_log;
 mod ui_runtime;
+mod admin;
 
-const HELP: &str = "allyrgb 0.3.2 — ROG Ally / Ally X (SteamOS)\n\nCommands:\n  status [--json]         Read available driver settings and last requests\n  diagnose               Read-only device, firmware and interface report\n  hid-node               Print verified Aura device path for temporary access\n  sleep-node             Print verified sleep animation attribute\n  brightness 0..100      Set driver brightness (percent)\n  off                    Set driver brightness to zero\n  brightness 0..100 --experimental  Send MCU brightness (4 levels)\n  off --experimental     Turn MCU brightness to zero\n  sleep on|off           Enable/disable sleep animation if exposed\n  color #RRGGBB          Set all zone intensities via the Linux driver\n  color #RRGGBB --experimental  Set static color through Aura\n  effect MODE #RRGGBB SPEED DIRECTION --experimental\n                         static|breathe|chroma|rainbow; slow|medium|fast; left|right\n  power BOOT AWAKE SLEEP SHUTDOWN --experimental\n                         Explicit on/off values for all four MCU power states\n  profile-save MODE COLOR SPEED DIRECTION BRIGHTNESS\n                         Save validated profile (COLOR: #RRGGBB or random)\n  profile-preview MODE COLOR SPEED DIRECTION BRIGHTNESS\n                         Apply or preview software animation for 8 seconds\n  profile-export         Print saved profile for installation\n  profile-run            Restore installed system profile (service only)\n  ui [--demo] [--no-open] Launch local browser UI; no network access\n  --help                 Show help\n\nRaw HID effect/power commands are experimental. No arbitrary reports.\n";
+const HELP: &str = "allyrgb 0.4.0 — ROG Ally / Ally X (SteamOS)\n\nCommands:\n  status [--json]         Read available driver settings and last requests\n  diagnose               Read-only device, firmware and interface report\n  hid-node               Print verified Aura device path for temporary access\n  sleep-node             Print verified sleep animation attribute\n  brightness 0..100      Set driver brightness (percent)\n  off                    Set driver brightness to zero\n  brightness 0..100 --experimental  Send MCU brightness (4 levels)\n  off --experimental     Turn MCU brightness to zero\n  sleep on|off           Enable/disable sleep animation if exposed\n  color #RRGGBB          Set all zone intensities via the Linux driver\n  color #RRGGBB --experimental  Set static color through Aura\n  effect MODE #RRGGBB SPEED DIRECTION --experimental\n                         static|breathe|chroma|rainbow; slow|medium|fast; left|right\n  power BOOT AWAKE SLEEP SHUTDOWN --experimental\n                         Explicit on/off values for all four MCU power states\n  profile-save MODE COLOR SPEED DIRECTION BRIGHTNESS\n                         Save validated profile (COLOR: #RRGGBB or random)\n  profile-preview MODE COLOR SPEED DIRECTION BRIGHTNESS\n                         Apply or preview software animation for 8 seconds\n  profile-export         Print saved profile for installation\n  profile-run            Restore installed system profile (service only)\n  ui [--demo] [--no-open] Launch local browser UI; no network access\n  --help                 Show help\n\nRaw HID effect/power commands are experimental. No arbitrary reports.\n";
 type Res<T> = Result<T, String>;
 fn read(p: impl AsRef<Path>) -> Option<String> {
     fs::read_to_string(p).ok().map(|s| s.trim().to_owned())
@@ -112,12 +113,13 @@ fn status(m: &str) -> String {
         .map(|(x, y)| ((x.min(y) * 100 + y / 2) / y).to_string())
         .unwrap_or("null".into());
     let can = |n: &str| p.as_ref().is_some_and(|p| writable(&p.join(n)));
+    let service_state=admin::run_state();
     format!(
         concat!(
             "{{\"model\":{},\"supported\":{},\"sysfs\":{},\"hid\":{},\"hid_writable\":{},\"hid_details\":{},\"hid_error\":{},\"zones_supported\":{},",
             "\"brightness\":{},\"brightness_raw\":{},\"max_brightness\":{},\"brightness_writable\":{},",
             "\"sleep\":{},\"sleep_writable\":{},\"color_layout\":{},\"color_raw\":{},\"color_writable\":{},",
-            "\"effect_driver\":{},\"speed_driver\":{},\"last_effect\":{},\"last_power\":{},\"last_mcu_brightness\":{},\"saved_profile\":{},\"system_profile\":{},\"demo\":false}}"
+            "\"effect_driver\":{},\"speed_driver\":{},\"last_effect\":{},\"last_power\":{},\"last_mcu_brightness\":{},\"saved_profile\":{},\"system_profile\":{},\"service_installed\":{},\"service_enabled\":{},\"service_active\":{},\"service_state\":{},\"demo\":false}}"
         ),
         json(m),
         supported(m),
@@ -142,7 +144,8 @@ fn status(m: &str) -> String {
         jopt(read_state(m, "power")),
         jopt(read_state(m, "mcu-brightness")),
         jopt(read_state(m, "profile")),
-        jopt(profile::bounded_file(profile::SYSTEM_PROFILE).ok().map(|p|p.encode()))
+        jopt(profile::bounded_file(profile::SYSTEM_PROFILE).ok().map(|p|p.encode())),
+        admin::installed(),admin::enabled(),matches!(service_state.as_str(),"active"|"activating"|"deactivating"),json(&service_state)
     )
 }
 fn write_sys(p: &Path, v: &str) -> Res<()> {
@@ -208,7 +211,7 @@ fn execute(args: &[String]) -> Res<String> {
         return Ok(HELP.into());
     }
     if a == ["--version"] {
-        return Ok("allyrgb 0.3.2".into());
+        return Ok("allyrgb 0.4.0".into());
     }
     if a == ["status", "--json"] || a == ["status"] {
         return Ok(status(&m));
@@ -226,6 +229,7 @@ fn execute(args: &[String]) -> Res<String> {
         let p=profile::Profile::parse(&read_state(&m,"profile").ok_or("Save a profile in the UI first")?)?;
         return Ok(p.encode());
     }
+    if a.first()==Some(&"admin-root"){return admin::root(&a[1..]);}
     if a == ["profile-run"] {
         return profile::apply(&profile::bounded_file(profile::SYSTEM_PROFILE)?,false,true);
     }
@@ -234,7 +238,7 @@ fn execute(args: &[String]) -> Res<String> {
         if !supported(&m){return Err("Unsupported model".into());}
         if a[0]=="profile-save" {
             save_state(&m,"profile",&p.encode())?;
-            return Ok("Profile saved locally. Run profile-service.sh install or sync to activate on boot and resume.".into());
+            return Ok("Profile draft saved. Activate it when you are ready.".into());
         }
         return profile::apply(&p,true,false);
     }
@@ -288,7 +292,7 @@ fn main() {
         }
     }
 }
-const DEMO: &str = r#"{"model":"Demo · ROG Ally","supported":true,"sysfs":"demo","hid":"demo","hid_writable":true,"hid_details":"Demo Aura report / 64 bytes","hid_error":null,"zones_supported":true,"brightness":60,"brightness_raw":"153","max_brightness":"255","brightness_writable":true,"sleep":"0","sleep_writable":true,"color_layout":"red green blue","color_raw":"120 80 255","color_writable":true,"effect_driver":null,"speed_driver":null,"last_effect":null,"last_power":null,"last_mcu_brightness":null,"saved_profile":null,"system_profile":null,"demo":true}"#;
+const DEMO: &str = r#"{"model":"Demo · ROG Ally","supported":true,"sysfs":"demo","hid":"demo","hid_writable":true,"hid_details":"Demo Aura report / 64 bytes","hid_error":null,"zones_supported":true,"brightness":60,"brightness_raw":"153","max_brightness":"255","brightness_writable":true,"sleep":"0","sleep_writable":true,"color_layout":"red green blue","color_raw":"120 80 255","color_writable":true,"effect_driver":null,"speed_driver":null,"last_effect":null,"last_power":null,"last_mcu_brightness":null,"saved_profile":null,"system_profile":null,"service_installed":false,"service_enabled":false,"service_active":false,"service_state":"not-installed","demo":true}"#;
 fn token() -> Res<String> {
     let mut b = [0u8; 24];
     fs::File::open("/dev/urandom")
@@ -434,9 +438,13 @@ fn handle_http(s: &mut TcpStream, host: &str, tok: &str, demo: bool, id: usize) 
     let parts: Vec<_> = body.split_whitespace().collect();
     if !matches!(
         parts.first().copied(),
-        Some("off" | "brightness" | "sleep" | "color" | "effect" | "power" | "profile-save" | "profile-preview")
+        Some("off" | "brightness" | "sleep" | "color" | "effect" | "power" | "profile-save" | "profile-preview" | "profile-activate" | "profile-stop" | "permission-grant" | "permission-revoke" | "permission-sleep-grant" | "permission-sleep-revoke")
     ) {
         return response(s, "403 Forbidden", "text/plain", "Invalid action");
+    }
+    if admin::is_ui_action(parts[0]) {
+        let a=if parts.last()==Some(&"--terminal"){&parts[..parts.len()-1]}else{&parts[..]};
+        if admin::parse(a,false).is_err(){return response(s,"403 Forbidden","application/json",r#"{"error":"Invalid administrative action"}"#);}
     }
     ui_log::record("INFO", &format!("request {id}: command {}", parts[0]), false);
     let result = if demo {

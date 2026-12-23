@@ -1,6 +1,6 @@
 //! Supervise the web UI separately from the installed lighting service.
 use std::{env, io, net::TcpStream, os::unix::process::{CommandExt, ExitStatusExt}, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering}}, thread, time::{Duration, Instant}};
-use super::{Res, err, ui_log};
+use super::{Res, err, ui_log, admin};
 static STOP: AtomicI32 = AtomicI32::new(0);
 static REQUESTS: AtomicUsize = AtomicUsize::new(0);
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
@@ -95,6 +95,13 @@ pub fn invoke(a: &[&str]) -> Res<String> {
     }
     let lease = Hardware;
     let name = a.first().copied().unwrap_or("unknown");
+    if admin::is_ui_action(name) {
+        let (mut cmd,terminal)=admin::ui_command(a)?;
+        ui_log::record("INFO",&format!("Admin action {name} requested; OS authentication"),false);
+        let child=cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e|format!("Cannot open authentication: {e}. In Desktop Mode use the terminal authentication option."))?;
+        let result=wait_child(child,name,Duration::from_secs(150),lease);
+        return if terminal {result.map(|_|"Authentication terminal closed. Check the refreshed profile and permission status.".to_owned())} else {result.map_err(|e|format!("{e}. If an authentication prompt is unavailable, try Desktop Mode or select Terminal authentication."))};
+    }
     let timeout = if name == "profile-preview" { Duration::from_secs(20) } else { Duration::from_secs(8) };
     ui_log::record("INFO", &format!("CLI {name} started"), false);
     let child = Command::new(env::current_exe().map_err(err)?).args(a).stdout(Stdio::piped()).stderr(Stdio::piped()).env("RUST_BACKTRACE","1").spawn().map_err(err)?;

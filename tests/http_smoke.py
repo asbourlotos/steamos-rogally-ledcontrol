@@ -10,6 +10,9 @@ import urllib.error
 binary=sys.argv[1] if len(sys.argv)>1 else "target/x86_64-unknown-linux-musl/release/allyrgb"
 status=json.loads(subprocess.check_output([binary,"status","--json"]))
 assert "last_mcu_brightness" in status
+assert "service_state" in status
+# Direct unprivileged invocation of the admin-only entry point must fail.
+assert subprocess.run([binary,"admin-root","stop"],capture_output=True).returncode != 0
 if not status["supported"]:
     assert subprocess.run([binary,"off"],capture_output=True).returncode != 0
 
@@ -43,6 +46,16 @@ def test(demo):
             assert "Hardware controls unavailable" in json.loads(request("command",b"off",expect=422))["error"]
         request("command",b"off",origin="https://evil.example",expect=403)
         request("command",b"ui",expect=403)
+        request("command",b"admin-root sync static #ffffff medium right 33",expect=403)
+        request("command",b"permission-grant /dev/hidraw1",expect=403)
+        request("command",b"profile-stop extra",expect=403)
+        request("command",b"profile-activate shell #ffffff medium right 33",expect=403)
+        if demo:
+            for cmd in ["profile-activate wave random slow right 33","profile-stop","permission-grant","permission-revoke","permission-sleep-grant --terminal","permission-sleep-revoke","profile-activate strobe #123456 fast right 33","profile-activate scanner random fast left 33"]:
+                assert "Demo mode" in json.loads(request("command",cmd.encode()))["message"]
+        elif not status["supported"]:
+            for cmd in ["profile-activate wave random slow right 33","profile-stop","permission-grant"]:
+                assert "Unsupported hardware" in json.loads(request("command",cmd.encode(),expect=422))["error"]
         request("command",b"off",origin="null",expect=403)
         request("command",b"x"*513,expect=400)
     finally:
