@@ -53,6 +53,13 @@ try:
             page.locator("#power-"+n).select_option("off")
         page.locator("#applyPower").click()
         expect(page.locator('#lastPower')).to_have_text('off off off off')
+        page.locator("#profileMode").select_option("starlight")
+        page.locator("#profileRandom").select_option("random")
+        page.locator("#profileSpeed").select_option("fast")
+        page.locator("#previewProfile").click()
+        expect(page.locator('#message')).to_contain_text('Demo mode')
+        page.locator("#saveProfile").click()
+        expect(page.locator("#savedProfile")).to_have_text("starlight random fast right 33")
         assert not errors,errors
         page.screenshot(path="/tmp/allyrgb-desktop.png",full_page=True)
         page.set_viewport_size({"width":400,"height":800})

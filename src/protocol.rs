@@ -158,6 +158,12 @@ pub fn hardware_brightness(n: u32) -> Result<Report, String> {
     r[..5].copy_from_slice(&[0x5d, 0xba, 0xc5, 0xc4, level]);
     Ok(r)
 }
+// Volatile direct RGB packet: four 24-bit zones; not an Aura flash commit.
+pub fn zone_frame(colors:[[u8;3];4])->Report{
+    let mut r=[0;17];r[..4].copy_from_slice(&[0x5a,0xd1,0x08,0x0c]);
+    for (i,c) in colors.iter().enumerate(){r[4+i*3..7+i*3].copy_from_slice(c);}
+    r
+}
 pub fn power(p: [bool; 4]) -> Report {
     let mut r = [0; 17];
     r[..4].copy_from_slice(&[0x5d, 0xd1, 0x09, 0x01]);
@@ -172,6 +178,7 @@ unsafe extern "C" {
     fn ioctl(fd: i32, request: usize, ...) -> i32;
 }
 impl HidDevice {
+    pub fn supports_zones(&self)->bool{self.driver.is_some_and(|d|d.len>=16)}
     pub fn description(&self)->String {
         format!("Aura {:02X}/{} bytes ({}){}",self.aura.id,self.aura.len,if self.aura.feature{"feature"}else{"output"},self.driver.map(|c|format!("; driver {:02X}/{} bytes ({})",c.id,c.len,if c.feature{"feature"}else{"output"})).unwrap_or_default())
     }
@@ -207,6 +214,7 @@ impl HidDevice {
                 send(self.aura,b"\x5dASUS Tech.Inc.")?;
             }
             for report in reports{
+                if report[0]==0x5a && report[1..4]==[0xd1,0x08,0x0c] && !self.supports_zones(){return Err("No verified direct four-zone report".into());}
                 let end=report.iter().rposition(|&b|b!=0).map_or(2,|i|(i+1).max(2));
                 send(c,&report[..end])?;
             }
@@ -231,6 +239,11 @@ mod tests {
         assert_eq!(hardware_brightness(50).unwrap()[4], 2);
         assert_eq!(hardware_brightness(100).unwrap()[4], 3);
         assert!(hardware_brightness(101).is_err());
+    }
+    #[test]
+    fn zone_packet(){
+        let r=zone_frame([[1,2,3],[4,5,6],[7,8,9],[10,11,12]]);
+        assert_eq!(&r[..16],&[0x5a,0xd1,0x08,0x0c,1,2,3,4,5,6,7,8,9,10,11,12]);
     }
     #[test]
     fn power_bits() {
