@@ -12,6 +12,8 @@ icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
 case "$bin" in *[!a-zA-Z0-9_./\ -]*) echo "Unsupported characters in install path; install manually." >&2; exit 1;; esac
 mkdir -p "$(dirname "$bin")" "$apps" "$icons"
 install -m 755 "$here/allyrgb" "$bin"
+install -m 755 "$here/uninstall.sh" "$HOME/.local/bin/allyrgb-uninstall"
+install -m 755 "$here/permission.sh" "$HOME/.local/bin/allyrgb-permission"
 install -m 644 "$here/allyrgb.svg" "$icons/allyrgb.svg"
 cat > "$apps/allyrgb.desktop" <<DESKTOP
 [Desktop Entry]
@@ -27,3 +29,4 @@ DESKTOP
 echo "Installed: $bin"
 echo "Open Ally RGB Control from the desktop application launcher."
 echo "CLI: $bin status --json"
+echo "Uninstall: $HOME/.local/bin/allyrgb-uninstall"
