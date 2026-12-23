@@ -8,7 +8,7 @@ use std::{
 };
 mod protocol;
 
-const HELP: &str = "allyrgb 0.1.0 — ROG Ally / Ally X (SteamOS)\n\nCommands:\n  status [--json]         Read available driver settings and last requests\n  brightness 0..100      Set driver brightness (percent)\n  off                    Set driver brightness to zero\n  brightness 0..100 --experimental  Send MCU brightness (4 levels)\n  off --experimental     Turn MCU brightness to zero\n  sleep on|off           Enable/disable sleep animation if exposed\n  color #RRGGBB          Set all zone intensities via the Linux driver\n  effect MODE #RRGGBB SPEED DIRECTION --experimental\n                         static|breathe|chroma|rainbow; slow|medium|fast; left|right\n  power BOOT AWAKE SLEEP SHUTDOWN --experimental\n                         Explicit on/off values for all four MCU power states\n  ui [--demo] [--no-open] Launch local browser UI; no network access\n  --help                 Show help\n\nRaw HID effect/power commands are experimental. No arbitrary reports.\n";
+const HELP: &str = "allyrgb 0.2.0 — ROG Ally / Ally X (SteamOS)\n\nCommands:\n  status [--json]         Read available driver settings and last requests\n  diagnose               Read-only device, firmware and interface report\n  hid-node               Print verified Aura device path for temporary access\n  sleep-node             Print verified sleep animation attribute\n  brightness 0..100      Set driver brightness (percent)\n  off                    Set driver brightness to zero\n  brightness 0..100 --experimental  Send MCU brightness (4 levels)\n  off --experimental     Turn MCU brightness to zero\n  sleep on|off           Enable/disable sleep animation if exposed\n  color #RRGGBB          Set all zone intensities via the Linux driver\n  color #RRGGBB --experimental  Set static color through Aura\n  effect MODE #RRGGBB SPEED DIRECTION --experimental\n                         static|breathe|chroma|rainbow; slow|medium|fast; left|right\n  power BOOT AWAKE SLEEP SHUTDOWN --experimental\n                         Explicit on/off values for all four MCU power states\n  ui [--demo] [--no-open] Launch local browser UI; no network access\n  --help                 Show help\n\nRaw HID effect/power commands are experimental. No arbitrary reports.\n";
 type Res<T> = Result<T, String>;
 fn read(p: impl AsRef<Path>) -> Option<String> {
     fs::read_to_string(p).ok().map(|s| s.trim().to_owned())
@@ -95,7 +95,8 @@ fn record(m: &str, key: &str, value: &str) {
 }
 fn status(m: &str) -> String {
     let p = sys_led(m);
-    let hid = device(m).ok();
+    let found = device(m);
+    let hid = found.as_ref().ok();
     let get = |name: &str| p.as_ref().and_then(|p| read(p.join(name)));
     let b = get("brightness").and_then(|v| v.parse::<u32>().ok());
     let max = get("max_brightness")
@@ -108,7 +109,7 @@ fn status(m: &str) -> String {
     let can = |n: &str| p.as_ref().is_some_and(|p| writable(&p.join(n)));
     format!(
         concat!(
-            "{{\"model\":{},\"supported\":{},\"sysfs\":{},\"hid\":{},\"hid_writable\":{},",
+            "{{\"model\":{},\"supported\":{},\"sysfs\":{},\"hid\":{},\"hid_writable\":{},\"hid_details\":{},\"hid_error\":{},",
             "\"brightness\":{},\"brightness_raw\":{},\"max_brightness\":{},\"brightness_writable\":{},",
             "\"sleep\":{},\"sleep_writable\":{},\"color_layout\":{},\"color_raw\":{},\"color_writable\":{},",
             "\"effect_driver\":{},\"speed_driver\":{},\"last_effect\":{},\"last_power\":{},\"last_mcu_brightness\":{},\"demo\":false}}"
@@ -117,7 +118,9 @@ fn status(m: &str) -> String {
         supported(m),
         jopt(p.as_ref().map(|p| p.display().to_string())),
         jopt(hid.as_ref().map(|d| d.path.display().to_string())),
-        hid.as_ref().is_some_and(|d| writable(&d.path)),
+        hid.is_some_and(|d| fs::OpenOptions::new().read(true).write(true).open(&d.path).is_ok()),
+        jopt(hid.map(|d|d.description())),
+        jopt(found.as_ref().err().cloned()),
         percent,
         jopt(get("brightness")),
         jopt(get("max_brightness")),
@@ -126,7 +129,7 @@ fn status(m: &str) -> String {
         can("sleep_animation"),
         jopt(get("multi_index")),
         jopt(get("multi_intensity")),
-        can("multi_intensity"),
+        can("multi_intensity") && get("multi_index").is_some_and(|v|v.split_whitespace().collect::<Vec<_>>()==["red","green","blue"]),
         jopt(get("effect")),
         jopt(get("speed")),
         jopt(read_state(m, "effect")),
@@ -178,8 +181,7 @@ fn color_at(p: &Path, c: [u8; 3]) -> Res<()> {
     let values = if labels == ["red", "green", "blue"] {
         format!("{} {} {}", c[0], c[1], c[2])
     } else if labels == ["rgb", "rgb", "rgb", "rgb"] {
-        let packed = ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32;
-        format!("{packed} {packed} {packed} {packed}")
+        return Err("Stock packed-zone driver can clamp 24-bit colors to 255. Use color #RRGGBB --experimental on the detected Aura interface.".into());
     } else {
         return Err(format!("Unknown color layout: {layout}"));
     };
@@ -198,10 +200,19 @@ fn execute(args: &[String]) -> Res<String> {
         return Ok(HELP.into());
     }
     if a == ["--version"] {
-        return Ok("allyrgb 0.1.0".into());
+        return Ok("allyrgb 0.2.0".into());
     }
     if a == ["status", "--json"] || a == ["status"] {
         return Ok(status(&m));
+    }
+    if a == ["diagnose"] {
+        return Ok(format!("{}\nKernel: {}\nFirmware: {}\nAura candidates:\n{}",status(&m),read("/proc/sys/kernel/osrelease").unwrap_or_default(),read("/sys/class/dmi/id/bios_version").unwrap_or_default(),protocol::diagnostics(&m)));
+    }
+    if a == ["hid-node"] {return Ok(device(&m)?.path.display().to_string());}
+    if a == ["sleep-node"] {
+        let p=sys_led(&m).ok_or("No supported LED interface")?.join("sleep_animation");
+        if !p.is_file(){return Err("No sleep animation attribute".into());}
+        return Ok(p.display().to_string());
     }
     if !supported(&m) {
         return Err(format!(
@@ -213,7 +224,8 @@ fn execute(args: &[String]) -> Res<String> {
  ["brightness",n,"--experimental"]=>{let n:u32=n.parse().map_err(|_|"Expected 0..100")?;device(&m)?.send(&[protocol::hardware_brightness(n)?])?;record(&m,"mcu-brightness",&n.to_string());Ok("Experimental MCU brightness sent (four hardware levels); verify physically.".into())}
  ["off"]|["brightness","0"]=>{brightness_at(&sys_led(&m).ok_or("LED sysfs interface not found")?,0)?;Ok("Driver brightness set to zero. Verify rings are physically off.".into())}
  ["brightness",n]=>{brightness_at(&sys_led(&m).ok_or("LED sysfs interface not found")?,n.parse().map_err(|_|"Expected 0..100")?)?;Ok("Driver brightness updated".into())}
- ["sleep",v]=>{let p=sys_led(&m).ok_or("LED sysfs interface not found")?.join("sleep_animation");let v=if onoff(v)?{"1"}else{"0"};write_sys(&p,v)?;if read(&p).as_deref()!=Some(v){return Err("Sleep setting readback differs".into())}Ok("Sleep animation updated".into())}
+ ["sleep",v]=>{let p=sys_led(&m).ok_or("LED sysfs interface not found")?.join("sleep_animation");let v=if onoff(v)?{"1"}else{"0"};write_sys(&p,v)?;if !read(&p).is_some_and(|x| match v {"1"=>["1","Y","y","true"].contains(&x.as_str()),_=>["0","N","n","false"].contains(&x.as_str())}){return Err("Sleep setting readback differs".into())}Ok("Sleep animation updated".into())}
+ ["color",v,"--experimental"]=>{let packets=protocol::effect("static",rgb(v)?,"medium","right")?;device(&m)?.send(&packets)?;record(&m,"effect",&format!("static {v} medium right"));Ok("Aura static color sent; verify physically, and if brightness is zero use MCU brightness.".into())}
  ["color",v]=>{color_at(&sys_led(&m).ok_or("LED sysfs interface not found")?,rgb(v)?)?;Ok("Driver color updated; actual lighting may differ from driver state".into())}
  ["effect",mode,col,speed,direction,"--experimental"]=>{let packets=protocol::effect(mode,rgb(col)?,speed,direction)?;device(&m)?.send(&packets)?;record(&m,"effect",&format!("{mode} {col} {speed} {direction}"));Ok("Experimental effect commands sent; verify physically (no MCU readback).".into())}
  ["power",boot,awake,sleep,shutdown,"--experimental"]=>{let flags=[onoff(boot)?,onoff(awake)?,onoff(sleep)?,onoff(shutdown)?];device(&m)?.send(&[protocol::power(flags)])?;record(&m,"power",&format!("{boot} {awake} {sleep} {shutdown}"));Ok("Experimental power command sent; verify physically (no MCU readback).".into())}
@@ -251,7 +263,7 @@ fn main() {
         }
     }
 }
-const DEMO: &str = r#"{"model":"Demo · ROG Ally","supported":true,"sysfs":"demo","hid":"demo","hid_writable":true,"brightness":60,"brightness_raw":"153","max_brightness":"255","brightness_writable":true,"sleep":"0","sleep_writable":true,"color_layout":"red green blue","color_raw":"120 80 255","color_writable":true,"effect_driver":null,"speed_driver":null,"last_effect":null,"last_power":null,"last_mcu_brightness":null,"demo":true}"#;
+const DEMO: &str = r#"{"model":"Demo · ROG Ally","supported":true,"sysfs":"demo","hid":"demo","hid_writable":true,"hid_details":"Demo Aura report / 64 bytes","hid_error":null,"brightness":60,"brightness_raw":"153","max_brightness":"255","brightness_writable":true,"sleep":"0","sleep_writable":true,"color_layout":"red green blue","color_raw":"120 80 255","color_writable":true,"effect_driver":null,"speed_driver":null,"last_effect":null,"last_power":null,"last_mcu_brightness":null,"demo":true}"#;
 fn token() -> Res<String> {
     let mut b = [0u8; 24];
     fs::File::open("/dev/urandom")
@@ -424,6 +436,20 @@ mod tests {
     #[test]
     fn escaping() {
         assert_eq!(json("a\"\\\n"), "\"a\\\"\\\\\\n\"");
+    }
+    #[test]
+    fn packed_color_refuses_unreliable_driver() {
+        let p=env::temp_dir().join(format!("allyrgb-color-test-{}",process::id()));
+        fs::create_dir_all(&p).unwrap();
+        fs::write(p.join("multi_index"),"rgb rgb rgb rgb").unwrap();
+        fs::write(p.join("multi_intensity"),"0 0 0 0").unwrap();
+        assert!(color_at(&p,[255,100,5]).is_err());
+        assert_eq!(read(p.join("multi_intensity")).unwrap(),"0 0 0 0");
+        fs::write(p.join("multi_index"),"red green blue").unwrap();
+        fs::write(p.join("multi_intensity"),"0 0 0").unwrap();
+        assert!(color_at(&p,[255,100,5]).is_ok());
+        assert_eq!(read(p.join("multi_intensity")).unwrap(),"255 100 5");
+        fs::remove_dir_all(p).unwrap();
     }
     #[test]
     fn percent_mapping() {
