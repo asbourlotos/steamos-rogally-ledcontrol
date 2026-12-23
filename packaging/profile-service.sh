@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-[ "$(id -u)" != 0 ] || { echo 'Run as the desktop user; sudo is requested only for system installation/removal.' >&2; exit 1; }
+[ "${1:-status}" = check ] || [ "$(id -u)" != 0 ] || { echo 'Run as the desktop user; sudo is requested only for system installation/removal.' >&2; exit 1; }
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 bin="$here/allyrgb"
 units="$here/systemd"
@@ -26,12 +26,24 @@ remove)
   sudo systemctl daemon-reload
   echo 'Removed boot and resume restoration. Current lighting and user draft are unchanged.'
   exit 0;;
-install|sync) ;;
-*) echo "Usage: $0 install|sync|stop|remove|status"; exit 1;;
+install|sync|check) ;;
+*) echo "Usage: $0 install|sync|stop|remove|status|check"; exit 1;;
 esac
 [ -x "$bin" ] || { echo 'Extract or install the v0.3 package.' >&2; exit 1; }
-[ "$("$bin" --version)" = 'allyrgb 0.3.0' ] || { echo 'Use the v0.3 executable.' >&2; exit 1; }
+# Profile format and service interface are stable across 0.3 patch releases.
+version=$("$bin" --version)
+case "$version" in
+  'allyrgb 0.3.'*) patch=${version#allyrgb 0.3.};;
+  *) echo "Use an Ally RGB 0.3.x executable (found: $version)." >&2; exit 1;;
+esac
+case "$patch" in
+  ''|*[!0-9]*) echo "Invalid Ally RGB patch version (found: $version)." >&2; exit 1;;
+esac
 [ -f "$units/allyrgb-profile.service" ] && [ -f "$units/allyrgb-resume.service" ] || { echo 'Missing service templates; extract full archive.' >&2; exit 1; }
+if [ "$action" = check ]; then
+  echo "Profile service compatibility check passed: $version"
+  exit 0
+fi
 # profile-export strictly validates the user's saved draft. Only data is copied.
 draft=$(mktemp)
 trap 'rm -f "$draft"' EXIT HUP INT TERM
