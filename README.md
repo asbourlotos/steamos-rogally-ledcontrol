@@ -2,22 +2,22 @@
 
 A small, independent, MIT-licensed tool for the original ROG Ally (RC71L) and ROG Ally X (RC72L/RC72LA) running SteamOS. No Decky, Windows, kernel patch, network service, or dependency installs. Optional systemd restoration uses a short-lived Rust process for native effects and an active worker only for software-generated effects. The UI is a **local browser-based desktop interface**, not an in-game overlay; it invokes the same Rust CLI. It does not contact the internet.
 
-**0.3.1 diagnostic alpha — brightness, native Aura, Comet and Starlight have been confirmed on a physical RC71L in earlier builds.** This release changes the UI process only; the lighting service and hardware protocol are unchanged. Long-running stability on the actual Ally still needs verification. The Steam Deck itself and newer Xbox Ally models are not supported in this release. No real hardware write is performed merely by opening the app.
+**0.3.2 diagnostic alpha — brightness, native Aura, Comet and Starlight have been confirmed on a physical RC71L in earlier builds.** This release includes the v0.3.1 UI diagnostics and fixes the profile-service installer compatibility check. The lighting engine and hardware protocol are unchanged. Long-running stability on the actual Ally still needs verification. The Steam Deck itself and newer Xbox Ally models are not supported in this release. No real hardware write is performed merely by opening the app.
 
 ## Try the release
 
 On your ROG Ally in SteamOS Desktop Mode, open Konsole and run:
 
 ```sh
-mkdir -p ~/Downloads/allyrgb-v0.3.1
-cd ~/Downloads/allyrgb-v0.3.1
-base=https://raw.githubusercontent.com/asbourlotos/steamos-rogally-ledcontrol/main/releases/v0.3.1
-curl -fLO "$base/allyrgb-0.3.1-linux-x86_64.tar.gz" && curl -fLO "$base/SHA256SUMS"
-sha256sum -c SHA256SUMS && tar -xzf allyrgb-0.3.1-linux-x86_64.tar.gz
-cd allyrgb-0.3.1-linux-x86_64
+mkdir -p ~/Downloads/allyrgb-v0.3.2
+cd ~/Downloads/allyrgb-v0.3.2
+base=https://raw.githubusercontent.com/asbourlotos/steamos-rogally-ledcontrol/main/releases/v0.3.2
+curl -fLO "$base/allyrgb-0.3.2-linux-x86_64.tar.gz" && curl -fLO "$base/SHA256SUMS"
+sha256sum -c SHA256SUMS && tar -xzf allyrgb-0.3.2-linux-x86_64.tar.gz
+cd allyrgb-0.3.2-linux-x86_64
 ```
 
-The checksum must report OK before extracting. The v0.3.1 packaging hotfix allows all compatible 0.3.x CLI patch versions; run `./profile-service.sh check` to verify without sudo or service changes. This prebuilt alpha is included in the repository so you can try it without a compiler. Once extracted, run:
+The checksum must report OK before extracting. The v0.3.2 installer allows all compatible 0.3.x CLI patch versions; run `./profile-service.sh check` to verify without sudo or service changes. This prebuilt alpha is included in the repository so you can try it without a compiler. Once extracted, run:
 
 ```sh
 ./allyrgb status --json
@@ -40,7 +40,7 @@ allyrgb sleep off
 
 If not on PATH, use ~/.local/bin/allyrgb or ./allyrgb. Brightness is scaled to the driver's maximum, and brightness/color/sleep writes are checked against the driver. These are **driver values**, not a guarantee of visible output; stock drivers may not control an autonomous rainbow animation. Color uses only known kernel RGB layouts. Driver writes can require permission. Stock SteamOS drivers exposing four packed 24-bit zones can clamp intensity to 255, making red/green or full RGB impossible; the app disables that unreliable path and directs you to Aura instead. [Investigation](https://github.com/gloverthe/AllyRGB). Try the GUI without sudo first; if a driver write is denied, use the CLI with sudo for that specific command, not the whole UI.
 
-## UI crash diagnostics (0.3.1)
+## UI crash diagnostics (0.3.2)
 
 Close older UI instances before updating. Extract this release and run `./install.sh` (no sudo), then launch `./allyrgb ui`. There is no need to reinstall or stop a working boot/wake lighting service.
 
