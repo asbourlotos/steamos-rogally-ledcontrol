@@ -1,0 +1,22 @@
+[Unit]
+Description=Ally RGB saved lighting profile
+After=systemd-udev-trigger.service
+ConditionPathExists=/etc/allyrgb/profile
+
+[Service]
+# Type=exec avoids delaying boot. Native effects exit; software effects keep this process alive.
+Type=exec
+ExecStart=/etc/allyrgb/allyrgb profile-run
+Restart=no
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=Restore Ally RGB profile after sleep
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+# sleep.target is released after systemd-sleep returns. Queue a restart without
+# blocking target teardown; the worker waits for hardware re-enumeration.
+ExecStop=/usr/bin/systemctl --no-block restart allyrgb-profile.service
+
+[Install]
+WantedBy=sleep.target

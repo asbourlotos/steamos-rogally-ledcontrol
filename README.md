@@ -1,20 +1,20 @@
 # Ally RGB Control
 
-A small, independent, MIT-licensed tool for the original ROG Ally (RC71L) and ROG Ally X (RC72L/RC72LA) running SteamOS. No Decky, Windows, kernel patch, permanent daemon, network service, or dependency installs. The UI is a **local browser-based desktop interface**, not an in-game overlay; it invokes the same Rust CLI. It does not contact the internet.
+A small, independent, MIT-licensed tool for the original ROG Ally (RC71L) and ROG Ally X (RC72L/RC72LA) running SteamOS. No Decky, Windows, kernel patch, network service, or dependency installs. Optional systemd restoration uses a short-lived Rust process for native effects and an active worker only for software-generated effects. The UI is a **local browser-based desktop interface**, not an in-game overlay; it invokes the same Rust CLI. It does not contact the internet.
 
-**0.2.0 alpha — brightness confirmed on a physical Ally with v0.1.0; v0.2.0 color and effects require device testing.** The new build addresses the stock driver color limitation and adds descriptor-sized Aura commands. The Steam Deck itself and newer Xbox Ally models are not supported in this release. No real hardware write is performed merely by opening the app.
+**0.3.0 alpha — brightness and native Aura effects were confirmed on a physical RC71L with previous builds.** Boot and wake restoration and new software effects are implemented and tested locally; physical validation on SteamOS is pending. The Steam Deck itself and newer Xbox Ally models are not supported in this release. No real hardware write is performed merely by opening the app.
 
 ## Try the release
 
 On your ROG Ally in SteamOS Desktop Mode, open Konsole and run:
 
 ```sh
-mkdir -p ~/Downloads/allyrgb-v0.2.0
-cd ~/Downloads/allyrgb-v0.2.0
-base=https://raw.githubusercontent.com/asbourlotos/steamos-rogally-ledcontrol/allyrgb-v0.2.0/releases/v0.2.0
-curl -fLO "$base/allyrgb-0.2.0-linux-x86_64.tar.gz" && curl -fLO "$base/SHA256SUMS"
-sha256sum -c SHA256SUMS && tar -xzf allyrgb-0.2.0-linux-x86_64.tar.gz
-cd allyrgb-0.2.0-linux-x86_64
+mkdir -p ~/Downloads/allyrgb-v0.3.0
+cd ~/Downloads/allyrgb-v0.3.0
+base=https://raw.githubusercontent.com/asbourlotos/steamos-rogally-ledcontrol/allyrgb-v0.3.0/releases/v0.3.0
+curl -fLO "$base/allyrgb-0.3.0-linux-x86_64.tar.gz" && curl -fLO "$base/SHA256SUMS"
+sha256sum -c SHA256SUMS && tar -xzf allyrgb-0.3.0-linux-x86_64.tar.gz
+cd allyrgb-0.3.0-linux-x86_64
 ```
 
 The checksum must report OK before extracting. This prebuilt alpha is hosted on the testing branch so you can try it without a compiler. Once extracted, run:
@@ -26,7 +26,7 @@ The checksum must report OK before extracting. This prebuilt alpha is hosted on 
 ./allyrgb ui                 # launches a local browser window
 ```
 
-If your Downloads directory is mounted noexec, copy the extracted folder to your home directory first. Run the installer without sudo; no system files are modified. A terminal remains open for the UI, which listens only on a random localhost port with a random URL token and checks write-request origin/host. Close it to stop the UI. Uninstall with the supplied uninstall.sh or run `~/.local/bin/allyrgb-uninstall` after installation. Close the UI first. The uninstall script removes the executable, launch icon, shortcuts and helper commands, not saved hardware state; it never turns the rings back on. If you explicitly granted temporary access, run `./permission.sh revoke` and/or `./permission.sh sleep-revoke` for the respective grants before uninstalling (or reboot to restore defaults).
+If your Downloads directory is mounted noexec, copy the extracted folder to your home directory first. Run the installer without sudo; no system files are modified. A terminal remains open for the UI, which listens only on a random localhost port with a random URL token and checks write-request origin/host. Close it to stop the UI. Uninstall with the supplied uninstall.sh or run `~/.local/bin/allyrgb-uninstall` after installation. Close the UI first. The uninstall script removes the executable, launch icon, shortcuts and helper commands, plus optional root-owned restoration files if installed (sudo may prompt). It does not erase your saved draft or write hardware preference changes. If you explicitly granted temporary access, run `./permission.sh revoke` and/or `./permission.sh sleep-revoke` for the respective grants before uninstalling (or reboot to restore defaults).
 
 ## Commands
 
@@ -71,6 +71,55 @@ Refresh the UI after the grant and enable direct Aura control. This gives your d
 
 If the app reports no matching HID interface, run `./allyrgb diagnose`. This is read-only and reports model, kernel/BIOS versions, candidate HID interfaces, report types/lengths and LED state, not serial numbers. Do not manually pick an arbitrary hidraw device, disable InputPlumber, install kernel modules, or run permission changes globally. Only one LED manager should control the rings.
 
+## Saved profiles, boot and wake restoration (optional)
+
+Your tested native Aura settings may be overwritten by the SteamOS driver on boot, sleep/wake, or another LED manager. The UI's **Saved lighting profile** section lets you select an effect, fixed or random color, brightness, rate and direction. Save the draft without touching the hardware, or use Preview to test it first (enable direct Aura control for previews).
+
+```sh
+# Example CLI equivalent of saving a draft
+./allyrgb profile-save breathe '#A7BAFF' medium right 33
+# Activate automatic restoration in Gaming Mode and Desktop Mode
+./profile-service.sh install
+```
+
+The explicit installation step requires sudo. It copies the verified binary and a validated, root-owned settings file to `/etc/allyrgb`; systemd units live in `/etc/systemd/system`. It does not modify kernel files, add sudoers/polkit rules, or change permanent HID permissions. A resume unit uses systemd's sleep.target lifecycle to restart the profile process after waking. It waits four seconds, then allows up to 20 more seconds for the validated controller interface to return. It does not indefinitely fight another LED manager. If SteamOS overwrites its state later, manual restart may be required; this is the hardware acceptance test.
+
+**To activate a changed draft**, click Save profile draft, then run:
+
+```sh
+./profile-service.sh sync
+# or, if installed via install.sh:
+~/.local/bin/allyrgb-profile-service sync
+```
+
+The UI distinguishes the locally saved draft from the installed boot/wake profile. Sync uses sudo to copy the validated settings into the root-owned service configuration and restarts the service. This deliberately avoids a privileged browser UI or root service reading a user-writable configuration. The normal driver brightness and sleep controls do not automatically rewrite the saved startup profile; use an Off profile to keep the rings off at boot/wake. The sleep animation and all four MCU power flags are left unchanged by profile application.
+
+```sh
+./profile-service.sh status
+journalctl -u allyrgb-profile.service -n 30 --no-pager
+./profile-service.sh stop      # stop and disable boot/wake restoration, retain profile
+./profile-service.sh sync      # re-enable and apply draft
+./profile-service.sh remove    # remove both units and root-owned files
+```
+
+Uninstall removes the optional restoration service too. A native profile sends the effect and brightness, then exits; the custom worker below runs only for the selected software effect. A four-second delay is expected every boot/wake or sync.
+
+## Custom effects
+
+The original Ally exposes **four RGB zones**, two half-rings per stick. This does not imply individual physical pixels or arbitrary spatial gradients. Each zone is one color at a time; the diffuser may blend colors. The software animates color/brightness over time using the documented volatile four-zone report (0x5A D1 08 0C), without repeatedly committing settings to the MCU.
+
+- **Starlight:** independently timed smooth twinkles, with a faint base glow, fixed color or random colors picked per twinkle. Slow/medium/fast control fade duration.
+- **Comet:** a moving highlight with a fading tail across four zones, direction and speed control, fixed color or a new random color each full cycle.
+- **Random color:** choose random for Static or Breathing and a color is chosen on every application/restore. Color Cycle and Rainbow have their own built-in color sequences.
+
+```sh
+./allyrgb profile-preview starlight random medium right 33
+./allyrgb profile-save starlight random medium right 33
+./profile-service.sh sync
+```
+
+Preview only lasts eight seconds, then leaves the last frame until another effect is applied. The saved software animation runs at at most eight updates/second as a single small worker while selected; it will stop when the service is stopped or a different saved profile is activated. To avoid competing writes, stop any running custom profile before previewing or changing live driver/Aura settings. The direct four-zone feature requires the validated 0x5A report; it is unavailable on unrecognized firmware. The animation must be physically tested on RC71L/RC72L. No unsupported per-key effects, zone-sync commands, firmware changes, or arbitrary reports are sent.
+
 ## Development
 
 Rust stable, no crates or runtime dependencies. Release uses Linux musl for a self-contained binary.
@@ -91,6 +140,8 @@ Source: src/main.rs (CLI, sysfs, local HTTP bridge), src/protocol.rs (restricted
 - [ROG Ally LED Control protocol documentation](https://github.com/bhoot1234567890/ROG-Ally-LED-Control): public protocol facts for the two original models, HID identity and power masks; no source code reused. Its report format is not verified on our physical hardware, and not all versions use the same report IDs.
 - [Handheld Daemon RGB protocol](https://github.com/hhd-dev/hhd/blob/master/src/hhd/device/rog_ally/hid.py): modern driver report, mode and speed encoding.
 - [SteamOS direct Aura investigation](https://github.com/Dragonk/decky-ally-rgb): explains permissions, 0x5A effect commit and LED-page initialization; our independent implementation does not install Decky or a service.
+- [Four-zone volatile RGB report](https://lists.openwall.net/linux-kernel/2024/08/06/358): documented driver protocol for four RGB zones.
+- [systemd sleep.target lifecycle](https://www.freedesktop.org/software/systemd/man/latest/systemd.special.html#sleep.target): resume via ExecStop and StopWhenUnneeded.
 - [Handheld Daemon rainbow issue](https://github.com/hhd-dev/ally-fix): explains why model-specific command validation matters. This utility does not implement the risky zone-sync command, firmware updates, or arbitrary registers.
 
 The MIT license applies to the original implementation; external references retain their respective licenses. Driver/firmware readback is a future milestone, as are other models and Game Mode integration.
