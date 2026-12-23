@@ -4,13 +4,15 @@ No hardware writes; demo and unsupported-machine safety only.
 import json, os, subprocess, sys, urllib.request, urllib.error
 from playwright.sync_api import sync_playwright, expect
 import re
+import tempfile
 binary=sys.argv[1] if len(sys.argv)>1 else "target/x86_64-unknown-linux-musl/release/allyrgb"
 s=json.loads(subprocess.check_output([binary,"status","--json"]))
 assert "model" in s and "supported" in s and "last_mcu_brightness" in s
 if not s["supported"]:
     assert subprocess.run([binary,"off"],capture_output=True).returncode != 0
 
-p=subprocess.Popen([binary,"ui","--demo","--no-open"],stdout=subprocess.PIPE,text=True)
+temp=tempfile.TemporaryDirectory()
+p=subprocess.Popen([binary,"ui","--demo","--no-open"],stdout=subprocess.PIPE,text=True,env=dict(os.environ,XDG_STATE_HOME=temp.name))
 try:
     url=p.stdout.readline().strip().split(" ")[1]
     assert url.startswith("http://127.0.0.1:")
@@ -60,6 +62,15 @@ try:
         expect(page.locator('#message')).to_contain_text('Demo mode')
         page.locator("#saveProfile").click()
         expect(page.locator("#savedProfile")).to_have_text("starlight random fast right 33")
+        # Simulate an unavailable local server. A health probe must disable writes.
+        page.route("**/health", lambda route: route.abort())
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(page.locator("#serverHealth")).to_have_text("Disconnected / status unavailable")
+        assert page.locator("#setBrightness").is_disabled()
+        page.unroute("**/health")
+        page.locator("#refresh").click()
+        expect(page.locator("#serverHealth")).to_have_text("Local server connected")
+        assert page.locator("#setBrightness").is_enabled()
         assert not errors,errors
         page.screenshot(path="/tmp/allyrgb-desktop.png",full_page=True)
         page.set_viewport_size({"width":400,"height":800})
@@ -70,3 +81,4 @@ try:
 finally:
     p.terminate()
     p.wait(timeout=5)
+    temp.cleanup()

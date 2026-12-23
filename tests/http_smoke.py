@@ -1,5 +1,7 @@
 """End-to-end binary/localhost bridge test; no browser or hardware required."""
 import json
+import os
+import tempfile
 import subprocess
 import sys
 import urllib.request
@@ -13,7 +15,8 @@ if not status["supported"]:
 
 def test(demo):
     args=[binary,"ui","--no-open"]+(["--demo"] if demo else [])
-    p=subprocess.Popen(args,stdout=subprocess.PIPE,text=True)
+    temp=tempfile.TemporaryDirectory()
+    p=subprocess.Popen(args,stdout=subprocess.PIPE,text=True,env=dict(os.environ,XDG_STATE_HOME=temp.name))
     try:
         url=p.stdout.readline().strip().split(" ")[1]
         origin=url.split("/",3)[:3]
@@ -45,6 +48,7 @@ def test(demo):
     finally:
         p.terminate()
         p.wait(timeout=5)
+        temp.cleanup()
 
 test(True)
 test(False)

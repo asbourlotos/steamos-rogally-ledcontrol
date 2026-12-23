@@ -1,11 +1,11 @@
 [package]
 name = "allyrgb"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 license = "MIT"
 description = "Standalone ROG Ally lighting utility for SteamOS"
 
 [profile.release]
-strip = true
+strip = "debuginfo"
 lto = true
 codegen-units = 1

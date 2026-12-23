@@ -3,13 +3,17 @@ use std::{
     io::{self, Read, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
-    process::{self, Command},
-    time::Duration,
+    process::{self},
+    time::{Duration, Instant},
+    sync::Arc,
+    thread,
 };
 mod protocol;
 mod profile;
+mod ui_log;
+mod ui_runtime;
 
-const HELP: &str = "allyrgb 0.3.0 — ROG Ally / Ally X (SteamOS)\n\nCommands:\n  status [--json]         Read available driver settings and last requests\n  diagnose               Read-only device, firmware and interface report\n  hid-node               Print verified Aura device path for temporary access\n  sleep-node             Print verified sleep animation attribute\n  brightness 0..100      Set driver brightness (percent)\n  off                    Set driver brightness to zero\n  brightness 0..100 --experimental  Send MCU brightness (4 levels)\n  off --experimental     Turn MCU brightness to zero\n  sleep on|off           Enable/disable sleep animation if exposed\n  color #RRGGBB          Set all zone intensities via the Linux driver\n  color #RRGGBB --experimental  Set static color through Aura\n  effect MODE #RRGGBB SPEED DIRECTION --experimental\n                         static|breathe|chroma|rainbow; slow|medium|fast; left|right\n  power BOOT AWAKE SLEEP SHUTDOWN --experimental\n                         Explicit on/off values for all four MCU power states\n  profile-save MODE COLOR SPEED DIRECTION BRIGHTNESS\n                         Save validated profile (COLOR: #RRGGBB or random)\n  profile-preview MODE COLOR SPEED DIRECTION BRIGHTNESS\n                         Apply or preview software animation for 8 seconds\n  profile-export         Print saved profile for installation\n  profile-run            Restore installed system profile (service only)\n  ui [--demo] [--no-open] Launch local browser UI; no network access\n  --help                 Show help\n\nRaw HID effect/power commands are experimental. No arbitrary reports.\n";
+const HELP: &str = "allyrgb 0.3.1 — ROG Ally / Ally X (SteamOS)\n\nCommands:\n  status [--json]         Read available driver settings and last requests\n  diagnose               Read-only device, firmware and interface report\n  hid-node               Print verified Aura device path for temporary access\n  sleep-node             Print verified sleep animation attribute\n  brightness 0..100      Set driver brightness (percent)\n  off                    Set driver brightness to zero\n  brightness 0..100 --experimental  Send MCU brightness (4 levels)\n  off --experimental     Turn MCU brightness to zero\n  sleep on|off           Enable/disable sleep animation if exposed\n  color #RRGGBB          Set all zone intensities via the Linux driver\n  color #RRGGBB --experimental  Set static color through Aura\n  effect MODE #RRGGBB SPEED DIRECTION --experimental\n                         static|breathe|chroma|rainbow; slow|medium|fast; left|right\n  power BOOT AWAKE SLEEP SHUTDOWN --experimental\n                         Explicit on/off values for all four MCU power states\n  profile-save MODE COLOR SPEED DIRECTION BRIGHTNESS\n                         Save validated profile (COLOR: #RRGGBB or random)\n  profile-preview MODE COLOR SPEED DIRECTION BRIGHTNESS\n                         Apply or preview software animation for 8 seconds\n  profile-export         Print saved profile for installation\n  profile-run            Restore installed system profile (service only)\n  ui [--demo] [--no-open] Launch local browser UI; no network access\n  --help                 Show help\n\nRaw HID effect/power commands are experimental. No arbitrary reports.\n";
 type Res<T> = Result<T, String>;
 fn read(p: impl AsRef<Path>) -> Option<String> {
     fs::read_to_string(p).ok().map(|s| s.trim().to_owned())
@@ -204,7 +208,7 @@ fn execute(args: &[String]) -> Res<String> {
         return Ok(HELP.into());
     }
     if a == ["--version"] {
-        return Ok("allyrgb 0.3.0".into());
+        return Ok("allyrgb 0.3.1".into());
     }
     if a == ["status", "--json"] || a == ["status"] {
         return Ok(status(&m));
@@ -260,14 +264,15 @@ fn main() {
             .skip(1)
             .all(|a| a == "--demo" || a == "--no-open")
         {
-            serve(
+            ui_runtime::supervise(
                 args.iter().any(|a| a == "--demo"),
                 args.iter().any(|a| a == "--no-open"),
             )
-            .map(|_| String::new())
         } else {
             Err("Unknown UI option".into())
         }
+    } else if args.first().map(String::as_str) == Some("ui-server") && args.len() >= 2 && args[2..].iter().all(|a| a == "--demo" || a == "--no-open") {
+        ui_runtime::run(PathBuf::from(&args[1]), args[2..].iter().any(|a| a == "--demo"), args[2..].iter().any(|a| a == "--no-open"))
     } else {
         execute(&args)
     };
@@ -291,7 +296,7 @@ fn token() -> Res<String> {
         .map_err(err)?;
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
-fn serve(demo: bool, no_open: bool) -> Res<()> {
+fn serve(demo: bool, no_open: bool, log_path: &Path) -> Res<()> {
     #[cfg(target_os = "linux")]
     {
         if unsafe { geteuid() } == 0 {
@@ -302,19 +307,32 @@ fn serve(demo: bool, no_open: bool) -> Res<()> {
         }
     }
     let listener = TcpListener::bind("127.0.0.1:0").map_err(err)?;
-    let host = listener.local_addr().map_err(err)?.to_string();
-    let tok = token()?;
+    listener.set_nonblocking(true).map_err(err)?;
+    let host: Arc<str> = Arc::from(listener.local_addr().map_err(err)?.to_string());
+    let tok: Arc<str> = Arc::from(token()?);
     let url = format!("http://{host}/{tok}/");
-    println!("Open {url}\nClose this terminal or press Ctrl+C to stop.");
-    if !no_open {
-        let _ = Command::new("xdg-open").arg(&url).spawn();
-    }
-    for s in listener.incoming() {
-        if let Ok(mut s) = s {
-            let _ = handle_http(&mut s, &host, &tok, demo);
+    println!("Open {url}\nDiagnostic log: {}\nClose this terminal or press Ctrl+C to stop.", log_path.display());
+    ui_log::record("INFO", "Loopback listener ready", true);
+    if !no_open { ui_runtime::open_browser(&url); }
+    let mut last = Instant::now();
+    loop {
+        if last.elapsed() >= Duration::from_secs(60) {
+            ui_runtime::heartbeat();
+            last = Instant::now();
+        }
+        match listener.accept() {
+            Ok((s, _)) => {
+                if let Err(e) = s.set_nonblocking(false) {
+                    ui_log::record("WARN", &format!("Socket setup failed: {e}"), false);
+                } else {
+                    ui_runtime::accept(s, host.clone(), tok.clone(), demo);
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(20)),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(format!("Listener failure: {e}")),
         }
     }
-    Ok(())
 }
 #[cfg(target_os = "linux")]
 unsafe extern "C" {
@@ -327,12 +345,13 @@ fn response(s: &mut TcpStream, code: &str, mime: &str, body: &str) -> io::Result
         body.len()
     )
 }
-fn handle_http(s: &mut TcpStream, host: &str, tok: &str, demo: bool) -> io::Result<()> {
-    s.set_read_timeout(Some(Duration::from_secs(3)))?;
+fn handle_http(s: &mut TcpStream, host: &str, tok: &str, demo: bool, id: usize) -> io::Result<()> {
+    let started = Instant::now();
     s.set_write_timeout(Some(Duration::from_secs(3)))?;
     let mut data = Vec::new();
     let mut chunk = [0u8; 1024];
     let end = loop {
+        ui_runtime::deadline(s, started)?;
         let n = s.read(&mut chunk)?;
         if n == 0 {
             return Ok(());
@@ -373,11 +392,15 @@ fn handle_http(s: &mut TcpStream, host: &str, tok: &str, demo: bool) -> io::Resu
             include_str!("ui.html"),
         );
     }
+    if req[0] == "GET" && req[1] == format!("{base}health") {
+        return response(s, "200 OK", "application/json", r#"{"ok":true}"#);
+    }
     if req[0] == "GET" && req[1] == format!("{base}status") {
+        ui_log::record("INFO", &format!("request {id}: status"), false);
         let result = if demo {
             DEMO.into()
         } else {
-            match invoke(&["status", "--json"]) {
+            match ui_runtime::invoke(&["status", "--json"]) {
                 Ok(v) => v,
                 Err(e) => format!("{{\"error\":{}}}", json(&e)),
             }
@@ -398,6 +421,7 @@ fn handle_http(s: &mut TcpStream, host: &str, tok: &str, demo: bool) -> io::Resu
         return response(s, "400 Bad Request", "text/plain", "Invalid length");
     };
     while data.len() < end + size {
+        ui_runtime::deadline(s, started)?;
         let n = s.read(&mut chunk)?;
         if n == 0 {
             return Ok(());
@@ -414,10 +438,11 @@ fn handle_http(s: &mut TcpStream, host: &str, tok: &str, demo: bool) -> io::Resu
     ) {
         return response(s, "403 Forbidden", "text/plain", "Invalid action");
     }
+    ui_log::record("INFO", &format!("request {id}: command {}", parts[0]), false);
     let result = if demo {
         Ok("Demo mode — no hardware commands sent.".into())
     } else {
-        invoke(&parts)
+        ui_runtime::invoke(&parts)
     };
     let (code, body) = match result {
         Ok(v) => ("200 OK", format!("{{\"message\":{}}}", json(&v))),
@@ -427,15 +452,6 @@ fn handle_http(s: &mut TcpStream, host: &str, tok: &str, demo: bool) -> io::Resu
         ),
     };
     response(s, code, "application/json", &body)
-}
-fn invoke(a: &[&str]) -> Res<String> {
-    let exe = env::current_exe().map_err(err)?;
-    let o = Command::new(exe).args(a).output().map_err(err)?;
-    if o.status.success() {
-        Ok(String::from_utf8_lossy(&o.stdout).trim().into())
-    } else {
-        Err(String::from_utf8_lossy(&o.stderr).trim().into())
-    }
 }
 #[cfg(test)]
 mod tests {
